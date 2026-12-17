@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Environments
+.venv/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
+
+# Dataset cache (only needed if you add an OpenML dataset)
+data/*
+!data/.gitkeep
+
+# Results: plots and the small csv tables are committed
+results/*
+!results/.gitkeep
+!results/*.png
+!results/*.csv
