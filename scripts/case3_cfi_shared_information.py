@@ -14,23 +14,41 @@ Expected result: each size feature alone classifies ~87-88 % of tumours correctl
 but its CFI is ~0, because the other two size features already contain the same information.
 """
 
-from iml_guarantees.data import load, split
-from iml_guarantees.models import loss_for, make_model, score
+import pandas as pd
 
-SIZE = ["mean radius", "mean perimeter", "mean area"]
+from iml_guarantees.data import load, split
+from iml_guarantees.importance import cfi, pfi
+from iml_guarantees.models import loss_for, make_model, score
+from iml_guarantees.plots import RESULTS, plot_importances
+
+size_features = ["mean radius", "mean perimeter", "mean area"]
+features = size_features + ["worst concave points", "mean texture"]
 
 X, y, task = load("breast_cancer")
-s = split("breast_cancer", X, y, task)
-model = make_model("linear", task).fit(s.X_train, s.y_train)
-print(f"test accuracy (all 30 features) = {score(model, s.X_test, s.y_test):.3f}")
-print(X[SIZE].corr().round(3))
+data = split("breast_cancer", X, y, task)
+model = make_model("linear", task).fit(data.X_train, data.y_train)
 loss = loss_for(task)
 
-# TODO 1: compute cfi(model, s.X_test, s.y_test, loss, features=SIZE + [two non-size features of your choice])
-#         and pfi(...) for the same features.
-# TODO 2: for each feature f: alone = make_model("linear", task).fit(s.X_train[[f]], s.y_train)
-#         and its test accuracy score(alone, s.X_test[[f]], s.y_test). Put it in a table next to CFI.
-# TODO 3: plot_importances(..., highlight=SIZE) -> results/case3_cfi.png; table -> results/case3_cfi.csv
-# TODO 4: README: "high accuracy alone, CFI ~ 0" is the core finding. Explain with the definition:
-#         resampling x_j GIVEN the others barely changes it, because the others determine it.
-#         Mention what CFI really answers ("unique contribution"), so CFI = 0 is not "useless".
+print("Full model accuracy:", score(model, data.X_test, data.y_test))
+print(X[size_features].corr().round(3))
+
+pfi_values = pfi(model, data.X_test, data.y_test, loss, features=features)
+cfi_values = cfi(model, data.X_test, data.y_test, loss, features=features)
+table = pd.concat([pfi_values, cfi_values], ignore_index=True)
+
+# Fit one logistic regression per feature to measure standalone accuracy.
+standalone = {}
+for feature in features:
+    X_train = data.X_train[[feature]]
+    X_test = data.X_test[[feature]]
+    single_model = make_model("linear", task).fit(X_train, data.y_train)
+    standalone[feature] = score(single_model, X_test, data.y_test)
+
+table["standalone_test_accuracy"] = table["feature"].map(standalone)
+majority = data.y_train.mode()[0]
+print("Majority-class accuracy:", (data.y_test == majority).mean())
+
+plot_importances(table, "Case 3: shared information", "case3_cfi.png",
+                 highlight=size_features)
+table.to_csv(RESULTS / "case3_cfi.csv", index=False)
+print(table.to_string(index=False))

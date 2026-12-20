@@ -15,22 +15,44 @@ Expected result: s1 has one of the largest PFI values, but a CFI close to 0. Shu
 s1/s2 link, so the two big coefficients no longer cancel out.
 """
 
+import numpy as np
+import pandas as pd
+
 from iml_guarantees.data import load, split
+from iml_guarantees.importance import cfi, conditional_sample, pfi
 from iml_guarantees.models import loss_for, make_model, score
+from iml_guarantees.plots import RESULTS, plot_importances, plot_permutation_scatter
 
 X, y, task = load("diabetes")
-s = split("diabetes", X, y, task)
-model = make_model("linear", task).fit(s.X_train, s.y_train)
-print(f"test R² = {score(model, s.X_test, s.y_test):.2f}")
-print("coefficients:", dict(zip(X.columns, model.coef_.round(0))))
-print(f"corr(s1, s2) = {X['s1'].corr(X['s2']):.2f}")
+data = split("diabetes", X, y, task)
+model = make_model("linear", task).fit(data.X_train, data.y_train)
 loss = loss_for(task)
 
-# TODO 1: compute pfi(...) and cfi(...) on test data for all features, pd.concat them.
-# TODO 2: plot_importances(..., highlight=["s1", "s2"]) -> results/case2_pfi_vs_cfi.png
-# TODO 3: show the extrapolation: shuffle s1 once (np.random.default_rng(0).permutation) and call
-#         plot_permutation_scatter(s1, s2, s1_shuffled, "s1", "s2", ...) -> results/case2_scatter.png
-#         (CFI version for comparison: conditional_sample(s.X_test, "s1", rng) from importance.py)
-# TODO 4: save the table to results/case2_pfi_vs_cfi.csv
-# TODO 5: README: report PFI and CFI of s1, show the scatter, explain why the shuffled points are
-#         "impossible patients" and why the opposite-sign coefficients blow up there.
+print("Test R²:", score(model, data.X_test, data.y_test))
+print("Coefficients:", dict(zip(X.columns, model.coef_.round(0))))
+print("Correlation of s1 and s2:", X["s1"].corr(X["s2"]))
+
+# Compare marginal and conditional perturbations of the same model.
+pfi_values = pfi(model, data.X_test, data.y_test, loss)
+cfi_values = cfi(model, data.X_test, data.y_test, loss)
+table = pd.concat([pfi_values, cfi_values], ignore_index=True)
+table["marginal_correlation_with_target"] = table["feature"].map(X.corrwith(y))
+plot_importances(table, "Case 2: marginal vs. conditional importance",
+                 "case2_pfi_vs_cfi.png", highlight=["s1", "s2"])
+
+# Check what happens to the correlation after changing s1.
+s1 = data.X_test["s1"]
+s2 = data.X_test["s2"]
+shuffled = np.random.default_rng(0).permutation(s1.to_numpy())
+conditional = conditional_sample(data.X_test, "s1", np.random.default_rng(0))
+
+plot_permutation_scatter(s1, s2, shuffled, "s1", "s2",
+                         "Case 2: marginal permutation breaks dependence", "case2_scatter.png")
+plot_permutation_scatter(s1, s2, conditional, "s1", "s2",
+                         "Case 2: approximate conditional resampling", "case2_conditional_scatter.png")
+
+print("Original correlation:", s1.corr(s2))
+print("After permutation:", np.corrcoef(shuffled, s2)[0, 1])
+print("After conditional sampling:", np.corrcoef(conditional, s2)[0, 1])
+table.to_csv(RESULTS / "case2_pfi_vs_cfi.csv", index=False)
+print(table.to_string(index=False))
